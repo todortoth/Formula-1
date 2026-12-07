@@ -23,6 +23,8 @@ from f1strategy.finetune.train import predict_windows, resolve_scale
 from f1strategy.pretrain.data import RaceCache
 from f1strategy.seqbert.masking import SeqMasker
 
+from .metrics import overlap, pool
+
 CACHE = Path(os.environ.get("F1_MODEL_CACHE", "cache"))  # race caches (cache/<year>_round_<NN>/)
 RUNS = Path(os.environ.get("F1_RUNS", "runs"))
 WEB_CACHE = Path(os.environ.get("F1_WEB_CACHE", "webapp_cache"))  # predictions and GIFs made by the app
@@ -144,6 +146,7 @@ LOCATORS = {
     "reg": "laps-to-stop head",
 }
 DEFAULT_LOCATOR = "p1"
+DEFAULT_TOLERANCE = 3  # laps: a predicted stop matches a real one if they are at most this far apart
 MATCH_LAPS = 10  # a predicted stop is compared with the nearest real stop if it is at most this many laps away
 
 
@@ -227,23 +230,28 @@ def driver(name: str, code: str, thr: float | None = None, locator: str = DEFAUL
     }
 
 
-def field(name: str, thr: float | None = None, locator: str = DEFAULT_LOCATOR) -> dict:
-    """Predicted and actual stops of every scored car of a race, plus how well they agree (same rules as `driver`)."""
-    rows, n_actual, n_pred, n_match, n_missed = [], 0, 0, 0, 0
+def field(
+    name: str,
+    thr: float | None = None,
+    locator: str = DEFAULT_LOCATOR,
+    tol: int = DEFAULT_TOLERANCE,
+    starts: dict[str, str] | None = None,
+) -> dict:
+    """Predicted and actual stops of every scored car of a race, with the overlap of the two strategies per car and pooled.
+
+    `starts` maps driver code -> starting compound (needed for the lap-level overlap; unknown cars get None)."""
+    rows = []
     for code in cars(name):
         o = driver(name, code, thr, locator)
         pred = [{"lap": p["lap"], "compound": p["compound"], "used": p["used"]} for p in o["predicted"]]
-        n_actual += len(o["actual"])
-        n_pred += len(pred)
-        n_match += sum(1 for p in o["predicted"] if p["error"].get(p["used"]) is not None)
-        n_missed += sum(1 for a in o["actual"] if not any(abs(p["lap"] - a["lap"]) <= MATCH_LAPS for p in pred))
-        rows.append({"code": code, "predicted": pred, "actual": o["actual"]})
+        ov = overlap(pred, o["actual"], o["total_laps"], (starts or {}).get(code), tol)
+        rows.append({"code": code, "predicted": pred, "actual": o["actual"], "overlap": ov})
     return {
         "drivers": rows,
         "total_laps": total_laps(name),
         "threshold": round(float(thresholds().get("pit5", 0.5) if thr is None else thr), 3),
         "locator": locator,
         "locators": LOCATORS,
-        "match_laps": MATCH_LAPS,
-        "summary": {"actual": n_actual, "predicted": n_pred, "matched": n_match, "missed": n_missed},
+        "tolerance": tol,
+        "overlap_total": pool([r["overlap"] for r in rows]),
     }

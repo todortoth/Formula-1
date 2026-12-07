@@ -43,6 +43,11 @@ small{color:var(--mut)}.who{display:flex;align-items:center;gap:8px;margin-botto
 .fw{overflow-x:auto}.fw svg{min-width:640px}.frow{fill:var(--fg);opacity:0;cursor:pointer}.frow:hover{opacity:.07}.frow.sel{opacity:.12}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--mut);margin-top:6px;align-items:center}
 .legend i{display:inline-block;vertical-align:middle}
+.kpis{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 12px}.kpi{flex:1 1 130px;border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.kpi b{display:block;font-size:22px;line-height:1.2}.kpi small{font-size:11px}
+tr.tot td{font-weight:700;border-top:2px solid var(--line)}tr.row{cursor:pointer}tr.row:hover td{background:rgba(128,128,128,.08)}tr.row.sel td{background:rgba(128,128,128,.16)}
+.tolrow{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;font-size:13px;margin-bottom:6px}.tolrow input{width:64px;padding:5px 8px}
+.num td:nth-child(n+2),.num th:nth-child(n+2){text-align:right}
 </style>
 </head>
 <body>
@@ -54,6 +59,7 @@ small{color:var(--mut)}.who{display:flex;align-items:center;gap:8px;margin-botto
     <label>2. Driver<span class="drv"><span class="dot" id="swatch"></span><select id="driver" disabled></select></span></label>
     <label>Replay laps from<input id="from" type="number" value="1" min="1" disabled></label>
     <label>to<input id="to" type="number" value="10" min="1" disabled></label>
+    <label>Replay speed<select id="speed"><option value="slow">Slow (20×)</option><option value="normal">Normal (30×)</option><option value="fast">Fast (60×)</option></select></label>
     <button id="go" disabled>Run model</button>
     <div id="warn" class="err" style="flex-basis:100%;font-size:13px;min-height:18px"></div>
   </div>
@@ -78,6 +84,12 @@ small{color:var(--mut)}.who{display:flex;align-items:center;gap:8px;margin-botto
     <div id="chart" class="msg">No prediction yet.</div>
   </div></details>
 
+  <details class="card mod" id="m-overlap" open><summary>Overlap with the real strategy <small>predicted vs actual stops, per driver and whole race</small></summary><div class="body">
+    <div class="tolrow"><label style="display:flex;flex-direction:row;align-items:center;gap:8px">Match tolerance <input id="tol" type="number" min="0" max="15" value="3"> laps</label>
+      <small>a predicted stop counts as the real one if it is at most this many laps away (one-to-one)</small></div>
+    <div id="overlap" class="msg">Load a race and run the model once; the table appears here.</div>
+  </div></details>
+
   <details class="card mod" id="m-field" data-closed><summary>Whole field overview <small>every car, predicted vs actual stops</small></summary><div class="body">
     <div id="field" class="msg">Load a race, then open this panel.</div>
   </div></details>
@@ -91,12 +103,14 @@ async function api(u,o){const r=await fetch(u,o);if(!r.ok){let m=r.statusText;tr
 const opts=(el,items,v,t)=>{el.innerHTML=items.map(i=>`<option value="${v(i)}">${t(i)}</option>`).join('')};
 const tag=c=>`<span class="tag" style="background:${COL[c]||'#999'}">${c}</span>`;
 
-let TOTAL=0, DRV={}, LAST=null, tmr, fieldTok=0, FIELD_KEY='';
+let TOTAL=0, DRV={}, LAST=null, FIELD=null, tmr, fieldTok=0, FIELD_KEY='';
+const tol=()=>{const v=+$('tol').value;return Number.isFinite(v)?Math.min(15,Math.max(0,Math.round(v))):3};
+const pct=v=>v==null?'–':Math.round(100*v)+' %';
 
 /* ---------- collapsible modules (state remembered) ---------- */
 document.querySelectorAll('details.mod').forEach(d=>{
   d.open=store.get('open.'+d.id,!d.hasAttribute('data-closed'));
-  d.addEventListener('toggle',()=>{store.set('open.'+d.id,d.open);if(d.id==='m-field'&&d.open)loadField()});
+  d.addEventListener('toggle',()=>{store.set('open.'+d.id,d.open);if((d.id==='m-field'||d.id==='m-overlap')&&d.open)loadField()});
 });
 
 /* ---------- step 1: race ---------- */
@@ -109,12 +123,15 @@ async function init(){
     return `<optgroup label="${y} · ${lab[rs[0].split]}">`+rs.map(r=>`<option value="${r.id}">R${String(r.round).padStart(2,'0')} · ${r.name}</option>`).join('')+'</optgroup>'}).join('');
   const last=store.get('last',null);
   if(last&&[...$('race').options].some(o=>o.value===last.race))$('race').value=last.race;
+  if(last&&last.speed&&[...$('speed').options].some(o=>o.value===last.speed))$('speed').value=last.speed;
+  if(last&&last.tol!=null)$('tol').value=last.tol;
   $('race').onchange=reset;
 }
 function reset(){
-  TOTAL=0;DRV={};FIELD_KEY='';fieldTok++;
+  TOTAL=0;DRV={};FIELD=null;FIELD_KEY='';fieldTok++;
   ['driver','from','to','go'].forEach(i=>$(i).disabled=true);$('driver').innerHTML='';$('warn').textContent='';
   $('field').className='msg';$('field').textContent='Load a race, then open this panel.';
+  $('overlap').className='msg';$('overlap').textContent='Load a race and run the model once; the table appears here.';
 }
 async function loadRace(){
   reset();$('load').disabled=true;$('load').textContent='Loading…';$('warn').innerHTML=spin('Loading race (drivers, lap bounds)…');
@@ -127,7 +144,6 @@ async function loadRace(){
     if(last&&last.race===$('race').value&&DRV[last.driver]){$('driver').value=last.driver;
       if(last.from>=1&&last.to>=last.from&&last.to<=TOTAL){$('from').value=last.from;$('to').value=last.to}}
     ['driver','from','to'].forEach(i=>$(i).disabled=false);$('warn').textContent='';swatch();check();
-    if($('m-field').open)loadField();
   }catch(e){$('warn').textContent=e.message}
   $('load').disabled=false;$('load').textContent='Load race';
 }
@@ -139,26 +155,29 @@ function check(){
 }
 
 /* ---------- step 2: run ---------- */
-const predict=thr=>api('/api/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({race:$('race').value,driver:$('driver').value,threshold:thr,locator:$('loc').value||undefined})}).then(r=>r.json());
+const predict=thr=>api('/api/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({race:$('race').value,driver:$('driver').value,threshold:thr,locator:$('loc').value||undefined,tolerance:tol()})}).then(r=>r.json());
+async function refresh(){
+  try{const x=await predict($('thrbox').style.display==='flex'?+$('thr').value:undefined);LAST=x;strategy(x);chart(x);loadField()}
+  catch(e){$('warn').textContent=e.message}
+}
 function bindThr(r){const t=$('thr');$('thrbox').style.display='flex';t.value=r.threshold;$('thrv').textContent=r.threshold;
   if(!$('loc').options.length){$('loc').innerHTML=Object.entries(r.locators).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');$('loc').value=r.locator}
-  const redo=async()=>{try{const x=await predict(+t.value);LAST=x;strategy(x);chart(x);if($('m-field').open)loadField()}catch(e){$('warn').textContent=e.message}};
-  t.oninput=()=>{$('thrv').textContent=t.value;clearTimeout(tmr);tmr=setTimeout(redo,150)};
-  $('loc').onchange=redo;$('c1').onchange=$('c3').onchange=()=>chart(LAST)}
+  t.oninput=()=>{$('thrv').textContent=t.value;clearTimeout(tmr);tmr=setTimeout(refresh,150)};
+  $('loc').onchange=refresh;$('c1').onchange=$('c3').onchange=()=>chart(LAST)}
 function showGif(){
   const race=$('race').value, driver=$('driver').value, a=$('from').value, z=$('to').value;
   $('chips').innerHTML='';
   $('gif').className='msg';$('gif').innerHTML=spin(`Rendering laps ${a}–${z} (first time can take a minute)…`);
   const g=new Image();g.onload=()=>{$('gif').className='';$('gif').replaceChildren(g)};
   g.onerror=async()=>{let m='GIF unavailable';try{m=(await (await fetch(g.src)).json()).error}catch(e){}$('gif').className='msg err';$('gif').textContent=m};
-  g.src=`/api/gif?race=${race}&from=${a}&to=${z}&driver=${driver}`;
+  g.src=`/api/gif?race=${race}&from=${a}&to=${z}&driver=${driver}&speed=${$('speed').value}`;
 }
 function chips(stops){
   $('chips').innerHTML=stops.map(s=>`<button class="chip" data-l="${s.lap}">Replay stop at lap ${s.lap}</button>`).join('');
   document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{const l=+b.dataset.l;
     $('from').value=Math.max(1,l-4);$('to').value=Math.min(TOTAL,l+4);if(check()){saveLast();showGif()}});
 }
-const saveLast=()=>store.set('last',{race:$('race').value,driver:$('driver').value,from:+$('from').value,to:+$('to').value});
+const saveLast=()=>store.set('last',{race:$('race').value,driver:$('driver').value,from:+$('from').value,to:+$('to').value,speed:$('speed').value,tol:tol()});
 async function run(){
   if(!check())return;
   saveLast();swatch();
@@ -168,7 +187,7 @@ async function run(){
   showGif();
   try{
     const r=await predict();
-    LAST=r;strategy(r);chart(r);chips(r.actual);bindThr(r);
+    LAST=r;strategy(r);chart(r);chips(r.actual);bindThr(r);loadField();
   }catch(e){$('strat').className=$('chart').className='msg err';$('strat').textContent=$('chart').textContent=e.message}
   $('go').textContent='Run model';check();
 }
@@ -188,6 +207,7 @@ function strategy(r){
   <small>Model prediction</small>${timeline(r.predicted,r.total_laps,st)}
   ${rows?`<div class="tw"><table><tr><th></th><th>Lap</th><th>Tyre</th><th>Confidence</th><th>Lap estimates (error vs nearest real stop)</th></tr>${rows}</table></div>`:`<p>No stop predicted. ${r.n_above===0?`The highest 5-lap pit probability was ${r.peak}, below the threshold ${r.threshold}.`:`${r.n_above} of ${r.n_windows} windows reached the threshold, too few or too weak to count as a stop (needs 2 windows or a probability of 0.5).`}</p>`}
   <p><small>Actual race</small></p>${timeline(r.actual,r.total_laps,st)}<div>${act}</div>
+  ${r.overlap?`<p style="margin:10px 0 0"><small>Overlap with the real strategy (±${r.tolerance} laps)</small><br><b>${r.overlap.matched}</b> of <b>${r.overlap.real}</b> real stops matched (${r.overlap.predicted} predicted) · overlap <b>${pct(r.overlap.overlap)}</b> · same tyre on <b>${r.overlap.tyre_ok}</b> of ${r.overlap.matched} · laps on the same tyre <b>${pct(r.overlap.lap_overlap)}</b></p>`:''}
   <p><small>Ensemble BE (3×B + 3×E). Decision threshold ${r.threshold} (fitted on 2025).<br>p1 / p3 / p5 = first alarm of the pit-within-1 / 3 / 5 head, reg = laps-to-stop head (used wherever the chosen alarm never fires). Stop lap from: <b>${r.locators[r.locator]}</b>.</small></p>${r.split!=='test'?`<p class="err"><small>This race is in the ${r.split} data: the model was trained or tuned on this season, so the prediction is not an out-of-sample test.</small></p>`:''}`;
 }
 
@@ -208,21 +228,44 @@ function chart(r){
   <small>Red: pit within 5 laps (detects the stops); orange / blue (optional): pit within 1 / 3 laps. Solid vertical lines = actual stops, dashed red = predicted stops. x-axis: lap.</small>`;
 }
 
-/* ---------- whole field overview ---------- */
+/* ---------- whole field (overview chart + overlap table share one request) ---------- */
 function fieldQuery(){
-  let q='';if($('thrbox').style.display==='flex')q+='&threshold='+$('thr').value;
+  let q='&tolerance='+tol();if($('thrbox').style.display==='flex')q+='&threshold='+$('thr').value;
   if($('loc').value)q+='&locator='+$('loc').value;return q;
 }
 async function loadField(){
-  const body=$('field');
-  if(!TOTAL){body.className='msg';body.textContent='Load a race first.';return}
-  const q=fieldQuery(),key=$('race').value+q;if(key===FIELD_KEY)return;
-  const tok=++fieldTok;body.className='msg';body.innerHTML=spin('Scoring every car of the race (first time can take a minute)…');
+  const open=[['m-field','field'],['m-overlap','overlap']].filter(([m])=>$(m).open).map(([,id])=>$(id));
+  if(!open.length)return;
+  if(!TOTAL){open.forEach(b=>{b.className='msg';b.textContent='Load a race first.'});return}
+  const q=fieldQuery(),key=$('race').value+q;
+  if(FIELD&&key===FIELD_KEY){renderField(FIELD);return}
+  const tok=++fieldTok;open.forEach(b=>{b.className='msg';b.innerHTML=spin('Scoring every car of the race (first time can take a minute)…')});
   try{
     const f=await (await api('/api/field?race='+$('race').value+q)).json();
-    if(tok!==fieldTok)return;FIELD_KEY=key;fieldChart(f);
-  }catch(e){if(tok===fieldTok){body.className='msg err';body.textContent=e.message}}
+    if(tok!==fieldTok)return;FIELD=f;FIELD_KEY=key;renderField(f);
+  }catch(e){if(tok===fieldTok)open.forEach(b=>{b.className='msg err';b.textContent=e.message})}
 }
+function renderField(f){if($('m-field').open)fieldChart(f);if($('m-overlap').open)overlapTable(f)}
+const openDriver=code=>{if($('driver').disabled)return;$('driver').value=code;swatch();run();$('ctl').scrollIntoView({behavior:'smooth'})};
+const inSample=f=>f.split!=='test'?`<p class="err" style="margin:8px 0 0"><small>This race is in the ${f.split} data: the model was trained or tuned on this season, so the agreement is not an out-of-sample result.</small></p>`:'';
+
+function overlapTable(f){
+  const t=f.overlap_total,sel=$('driver').value,el=$('overlap');
+  const cells=o=>`<td>${o.real}</td><td>${o.predicted}</td><td>${o.matched}</td><td>${pct(o.recall)}</td><td>${pct(o.precision)}</td><td>${pct(o.overlap)}</td><td>${o.matched?o.tyre_ok+' / '+o.matched:'–'}</td><td>${o.mae==null?'–':o.mae.toFixed(1)}</td><td>${pct(o.lap_overlap)}</td>`;
+  const rows=f.drivers.map(d=>`<tr class="row${d.code===sel?' sel':''}" data-code="${d.code}"><td><span class="dot" style="background:${d.color}"></span> <b>${d.code}</b></td>${cells(d.overlap)}</tr>`).join('');
+  el.className='';
+  el.innerHTML=`<div class="kpis">
+    <div class="kpi"><small>Overlap of the stops</small><b>${pct(t.overlap)}</b><small>2 × matched / (real + predicted)</small></div>
+    <div class="kpi"><small>Recall</small><b>${pct(t.recall)}</b><small>${t.matched} of ${t.real} real stops found</small></div>
+    <div class="kpi"><small>Precision</small><b>${pct(t.precision)}</b><small>${t.matched} of ${t.predicted} predicted stops real</small></div>
+    <div class="kpi"><small>Right tyre on matched stops</small><b>${pct(t.tyre_rate)}</b><small>${t.tyre_ok} of ${t.matched}</small></div>
+    <div class="kpi"><small>Laps on the same tyre</small><b>${pct(t.lap_overlap)}</b><small>mean over ${t.cars} cars</small></div></div>
+  <div class="tw"><table class="num"><tr><th style="text-align:left">Driver</th><th>Real stops</th><th>Predicted</th><th>Matched</th><th>Recall</th><th>Precision</th><th>Overlap</th><th>Same tyre</th><th>Mean lap error</th><th>Laps on same tyre</th></tr>${rows}
+  <tr class="tot"><td style="text-align:left">Whole race</td>${cells(t)}</tr></table></div>
+  <p style="margin:8px 0 0"><small>Matched: one-to-one pairs of a predicted and a real stop at most ${f.tolerance} laps apart (closest first). Overlap = 2 × matched / (real + predicted stops): 100 % means the same set of stops. Same tyre: matched stops whose predicted compound equals the real one. Laps on the same tyre: share of the race laps on which the predicted and the real strategy have the same compound (first stint = the tyre the driver started on), so it checks tyres, not stop timing: a missed stop between two stints on the same compound changes nothing. The whole-race row pools all stops; the lap share is the mean over the cars. Threshold ${f.threshold}, stop lap from ${f.locators[f.locator]}. The model needs about 10 laps of history, so stops in the first laps cannot be predicted and count as missed. Click a row to open that driver.</small></p>${inSample(f)}`;
+  el.querySelectorAll('tr.row').forEach(r=>r.onclick=()=>openDriver(r.dataset.code));
+}
+
 function fieldChart(f){
   const W=1000,rh=24,top=24,left=64,T=f.total_laps,n=f.drivers.length,H=top+n*rh+6;
   const x=l=>left+l/T*(W-left-12),sel=$('driver').value;
@@ -234,18 +277,19 @@ function fieldChart(f){
     <line x1="${left}" x2="${W-12}" y1="${cy}" y2="${cy}" stroke="var(--line)"/>
     ${d.actual.map(s=>`<line x1="${x(s.lap)}" x2="${x(s.lap)}" y1="${cy-9}" y2="${cy+9}" stroke="var(--fg)" stroke-width="2.5"/>`).join('')}
     ${d.predicted.map(s=>`<circle cx="${x(s.lap)}" cy="${cy}" r="5.5" fill="${COL[s.compound]||'#999'}" stroke="var(--fg)" stroke-width="1.2"><title>${d.code}: predicted stop at lap ${s.lap} onto ${s.compound}</title></circle>`).join('')}</g>`}).join('');
-  const s=f.summary,pct=(a,b)=>b?Math.round(100*a/b)+' %':'–';
+  const t=f.overlap_total;
   $('field').className='';
-  $('field').innerHTML=`<p style="margin:0 0 8px;font-size:13px"><b>${s.actual}</b> real stops · <b>${s.predicted}</b> predicted · <b>${s.matched}</b> predicted stops (${pct(s.matched,s.predicted)}) within ${f.match_laps} laps of a real one · <b>${s.missed}</b> real stops (${pct(s.missed,s.actual)}) without a predicted stop nearby</p>
+  $('field').innerHTML=`<p style="margin:0 0 8px;font-size:13px"><b>${t.matched}</b> of <b>${t.real}</b> real stops matched by the <b>${t.predicted}</b> predicted stops (±${f.tolerance} laps) · overlap <b>${pct(t.overlap)}</b></p>
   <div class="fw"><svg viewBox="0 0 ${W} ${H}" width="100%">${grid}${rows}</svg></div>
-  <div class="legend"><span><i style="width:3px;height:14px;background:var(--fg)"></i> actual stop</span><span><i style="width:11px;height:11px;border-radius:50%;background:var(--M);border:1.2px solid var(--fg)"></i> predicted stop, tyre colour = predicted compound</span><span>cars in finishing order · click a row to open that driver · threshold ${f.threshold}, stop lap from ${f.locators[f.locator]}</span></div>
-  ${f.split!=='test'?`<p class="err" style="margin:8px 0 0"><small>This race is in the ${f.split} data: the model was trained or tuned on this season, so the agreement is not an out-of-sample result.</small></p>`:''}`;
-  document.querySelectorAll('.frow').forEach(r=>r.onclick=()=>{if($('driver').disabled)return;$('driver').value=r.dataset.code;swatch();run();$('ctl').scrollIntoView({behavior:'smooth'})});
+  <div class="legend"><span><i style="width:3px;height:14px;background:var(--fg)"></i> actual stop</span><span><i style="width:11px;height:11px;border-radius:50%;background:var(--M);border:1.2px solid var(--fg)"></i> predicted stop, tyre colour = predicted compound</span><span>cars in finishing order · click a row to open that driver · threshold ${f.threshold}, stop lap from ${f.locators[f.locator]}</span></div>${inSample(f)}`;
+  document.querySelectorAll('.frow').forEach(r=>r.onclick=()=>openDriver(r.dataset.code));
 }
 
 /* ---------- wiring ---------- */
 $('load').onclick=loadRace;$('go').onclick=run;$('driver').onchange=swatch;
 $('from').oninput=$('to').oninput=check;
+$('tol').oninput=()=>{clearTimeout(tmr);tmr=setTimeout(()=>{saveLast();LAST?refresh():loadField()},250)};
+$('speed').onchange=()=>{saveLast();if(LAST&&!$('go').disabled)showGif()};
 $('ctl').addEventListener('keydown',e=>{
   if(e.key!=='Enter'||e.target.tagName==='BUTTON')return;e.preventDefault();
   if(e.target.id==='race')loadRace();else if(!$('go').disabled)run();

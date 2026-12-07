@@ -1,57 +1,56 @@
 import re
-
 import matplotlib.pyplot as plt
 
-# Feltételezzük, hogy a logok 'log1.txt', 'log2.txt' és 'log3.txt' néven vannak elmentve
+# Assuming the logs are saved under these paths
 log_files = {
-    "Flatten": "runs/logs/pre3_short_flatten.log",
-    "Sector": "runs/logs/pre3_short_sector.log",
-    "GNN": "runs/logs/pre3_short_gnn.log",
+    "Short": "runs/logs/gnn_short.log",   # Update file paths if needed
+    "Medium": "runs/logs/gnn_medium.log",
+    "Long": "runs/logs/gnn_long.log"
 }
 
 plt.figure(figsize=(11, 6))
 
-# Színek a különböző logok elkülönítéséhez
-colors = {"Flatten": "blue", "Sector": "green", "GNN": "red"}
+# Colors to distinguish between the different runs
+colors = {"Short": "blue", "Medium": "green", "Long": "red"}
 
 for label, filename in log_files.items():
     steps, losses = [], []
     val_steps, val_mses = [], []
-
+    
     try:
-        with open(filename, encoding="utf-8") as f:
+        with open(filename, "r", encoding="utf-8") as f:
             for line in f:
-                # Képzési veszteség (recon loss) kinyerése
+                # Extract training loss (recon loss)
                 train_match = re.search(r"step\s+(\d+)\s+recon\s+loss\s+([\d.]+)", line)
                 if train_match:
                     steps.append(int(train_match.group(1)))
                     losses.append(float(train_match.group(2)))
-
-                # Validációs hiba (mean MSE) kinyerése
+                
+                # Extract validation error (mean MSE)
                 val_match = re.search(r"mean MSE over BTPZ:\s+([\d.]+)", line)
                 if val_match and steps:
-                    # A legutolsó ismert lépést rendeljük a validációs ponthoz
+                    # Assign the last known step to the validation point
                     val_steps.append(steps[-1])
                     val_mses.append(float(val_match.group(1)))
-
-        # Képzési veszteség kirajzolása szaggatott vonallal
-        plt.plot(steps, losses, linestyle="--", alpha=0.4, color=colors[label], label=f"{label} - Train Loss")
-
-        # Validációs MSE kirajzolása folytonos vonallal és pontokkal
-        plt.plot(val_steps, val_mses, marker="o", linewidth=2, color=colors[label], label=f"{label} - Val Mean MSE")
-
+        
+        # Plot training loss with a dashed line
+        plt.plot(steps, losses, linestyle="--", alpha=0.5, color=colors[label], label=f"{label} - Train Loss")
+        
+        # Plot validation loss with a solid line and markers
+        plt.plot(val_steps, val_mses, marker="o", linewidth=2, color=colors[label], label=f"{label} - Validation Loss")
+        
     except FileNotFoundError:
-        print(f"Hiba: A(z) {filename} nem található. Kérlek hozd létre a script mellett.")
+        print(f"Error: {filename} not found. Please place it next to the script.")
 
-# Diagram formázása
-plt.title("Tanítási folyamat összehasonlítása (Reconstruction Loss és Validation MSE)")
-plt.xlabel("Lépések (Steps)")
-plt.ylabel("Érték")
+# Format the plot
+plt.title("Training Process Comparison (Reconstruction Loss and Validation Loss)")
+plt.xlabel("Steps")
+plt.ylabel("Loss")
 plt.grid(True, linestyle=":", alpha=0.6)
 plt.legend()
 plt.tight_layout()
 
-# Diagram elmentése képként
+# Save the plot as an image
 plt.savefig("loss_comparison_plot.png", dpi=300)
-print("A diagram sikeresen elmentve 'loss_comparison_plot.png' néven!")
-# plt.show() # Ha lokálisan futtatod, ezt kikommentelheted a megjelenítéshez
+print("Plot successfully saved as 'loss_comparison_plot.png'!")
+# plt.show() # Uncomment this to display the plot locally

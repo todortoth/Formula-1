@@ -2052,9 +2052,10 @@ Mean over the 16 races of the first group minus the second, 95 % bootstrap inter
 `f1strategy.webapp` is a small web app that runs the **final ensemble BE** of the [fine-tuning results](#final-results-2026-test-season) on any labelled race of 2019-2026, with the **test season (2026)** as the intended use.
 Load a race first (this reads its drivers and its lap bounds), then pick a driver and the lap range of the replay (lap numbers outside the race are refused); the page shows
 
-* the **race replay** as a GIF (made like the continuous mode of the CLI: 1 s sampling, at most 300 frames, 10 fps, `RaceAnimator`, see [Animation](#animation); the chosen driver is drawn larger with a black outline, and one click replays the laps around each of his actual stops),
+* the **race replay** as a GIF (made like the continuous mode of the CLI: 1 s sampling, 10 fps, `RaceAnimator`, see [Animation](#animation); the replay speed is selectable: slow 20× (default; the CLI's 30× is "normal"), normal 30×, fast 60× race time, and no GIF has more than 450 frames; the chosen driver is drawn larger with a black outline, and one click replays the laps around each of his actual stops),
 * the **predicted strategy** (stop laps and tyres) next to the stops the driver **actually** made,
 * the ensemble's **probability of a stop within 5 laps** over the race, with predicted and actual stops marked (optionally also the pit-within-1 and pit-within-3 curves),
+* the **overlap with the real strategy**, per driver and for the whole race (see below),
 * a **whole-field overview** (closed by default): one row per car in finishing order with predicted and actual stops, a one-line agreement summary, and a click on a row opens that driver.
 
 Every module can be collapsed; which ones are open, the last race, driver and lap range are remembered in the browser, and Enter loads the race or runs the model. The first stint shows the tyre the driver actually started on (read from the FastF1 laps), the driver chip uses the team colour of the FastF1 results, and the stop-lap estimates and the threshold slider apply to the overview too.
@@ -2072,7 +2073,8 @@ Options (environment variables): `F1_MODEL_CACHE` (race caches, default `cache`)
 | Part | What it does |
 |---|---|
 | `src/f1strategy/webapp/inference.py` | Loads `runs/long_B_s{0,1,2}` and `runs/long_E_s{0,1,2}` (`load_finetuned`), builds the 10-lap windows of one race exactly as `finetune.evaluate` does (`finetune_index`, `FtDataset`, `predict_windows`, same scrub), averages the six members with `finetune.ensembling.ensemble` (the `ens_BE` row), caches the result per race in `webapp_cache/predictions/<race>.npz` and extracts the stops (per driver and for the whole field). The first request for a race scores all its windows (about 70 per race, six models); later requests are instant. |
-| `src/f1strategy/webapp/app.py` | Flask routes: `/api/races`, `/api/race?race=` (drivers and lap bounds), `POST /api/predict`, `/api/field?race=` (predicted and actual stops of every car with an agreement summary), `/api/gif?race=&from=&to=&driver=` (GIFs are cached in `webapp_cache/gifs/`). |
+| `src/f1strategy/webapp/app.py` | Flask routes: `/api/races`, `/api/race?race=` (drivers and lap bounds), `POST /api/predict`, `/api/field?race=` (predicted and actual stops and the overlap of every car, and pooled; both take `tolerance`), `/api/gif?race=&from=&to=&driver=&speed=slow|normal|fast` (GIFs are cached in `webapp_cache/gifs/`). |
+| `src/f1strategy/webapp/metrics.py` | The overlap of predicted and real strategy (matching, lap-level compounds, pooling); pure Python. |
 | `src/f1strategy/webapp/gif.py` | The replay GIF (CLI continuous mode, driver highlighted); no torch needed. |
 | `src/f1strategy/webapp/static/index.html` | The single-page front end, with a threshold slider and a stop-lap estimator selector that re-read the stops from the cached predictions. |
 
@@ -2093,6 +2095,20 @@ The shorter-horizon heads have lower F1 and AP than pit5 (see the results tables
 
 `p1` is the most accurate but never fires inside the bump for a third of the stops (84 of 252), so the default is `p1` with `reg` as the fallback for those (the page shows which one was used for each stop); the rows are computed on different subsets of the stops, so they are not strictly comparable.
 The alarms come early (negative bias: the heads fire a little before the stop) and the laps-to-stop head late. Detection at the fitted threshold: 63 % of the real stops (267 of 423) have a predicted stop within 10 laps, and 82 % of the predicted stops (252 of 307) are within 10 laps of a real one.
+
+**Overlap with the real strategy.** The page compares the predicted stops with the real ones for the chosen driver (strategy card) and for every driver and the whole race (module "Overlap with the real strategy"). A predicted stop is *matched* with a real stop when they are at most *t* laps apart (default `t = 3`, editable in the page), one-to-one and closest pair first, so two predicted stops near one real stop count once. From the matches:
+
+| Measure | Definition |
+|---|---|
+| Recall | matched stops / real stops |
+| Precision | matched stops / predicted stops |
+| Overlap | 2 × matched / (real + predicted stops): 100 % = the same set of stops, 0 % = no common stop (undefined if a car has no stop in either) |
+| Right tyre | matched stops whose predicted compound equals the real compound |
+| Mean lap error | mean absolute lap difference of the matched stops |
+| Laps on the same tyre | share of the race laps on which the predicted and the real strategy have the same compound; the first stint is the tyre the driver started on, a stop at the end of lap *L* changes the tyre from lap *L* + 1. It compares tyres, not stop timing: a missed stop between two stints on the same compound changes nothing |
+
+The whole-race row pools all stops of all cars (a car with more stops weighs more); its lap share is the mean over the cars. The model needs about 10 laps of history, so stops in the first laps can never be predicted and count as missed.
+Like the rest of the page this is *not* an out-of-sample result for seasons before 2026. The formulas live in `f1strategy/webapp/metrics.py` (pure Python, covered by `tests/unit/test_webapp.py`).
 
 **What this is not.** It is the *model's expectation* of the driver's strategy, not an optimiser: the network answers when a car is likely to pit, onto which compound and whether it stops again, it does not search for the fastest strategy.
 Read it with the numbers of the test season in mind (BE: pit5 AUC 0.800, average precision 0.455; laps to the next stop off by 5.2 laps on average; compound accuracy 0.611, 16 races), so a predicted stop lap is a rough estimate.
@@ -2350,7 +2366,8 @@ Formula-1/
 ├── scripts/
 │   ├── generate_readme.py        renders README.md from docs/readme_template.md
 │   ├── scrape.sh                 starts one background scraping worker per season 2019-2025
-│   └── scrape_data.sh            scrapes one season, round by round, into parquet_datasets/
+│   ├── scrape_data.sh            scrapes one season, round by round, into parquet_datasets/
+│   └── diagnose_track.py         compares the reconstructed track of one race across seasons (reference lap, sampling, scale, DRS) + figure
 ├── src/f1strategy/
 │   ├── __init__.py               public API, __version__
 │   ├── __main__.py               python -m f1strategy
@@ -2406,7 +2423,8 @@ Formula-1/
 │   └── webapp/
 │       ├── app.py                Flask app: races, drivers, prediction, race GIF (python -m f1strategy.webapp.app)
 │       ├── inference.py          ensemble BE on one race (as in finetune.evaluate), cached per race; stop extraction
-│       ├── gif.py                race replay GIF with the chosen driver highlighted
+│       ├── gif.py                race replay GIF with the chosen driver highlighted, selectable speed
+│       ├── metrics.py            overlap of the predicted and the real strategy (pure Python)
 │       └── static/index.html     single-page front end
 ├── tests/
 │   ├── unit/                     one module at a time
@@ -2461,7 +2479,7 @@ the pre-training schema drops `official_position`, `pos_age_s` and `car_age_s` (
 `tests/finetune`: labels for the next tyre-change stop cut from the Parquet data, input scrub levels, four freeze modes, a new head replacing the pre-training heads,
 season-based train / validation / test split and prior / rule / gradient-boosting baselines. Optional dependency: `scikit-learn` (only for the `gbdt` baseline).
 
-**Web app (also unreleased).** New sub-package `f1strategy.webapp` (`python -m f1strategy.webapp.app`, port 2000): a Flask app that runs the BE ensemble for a chosen race and driver and shows the race GIF, the predicted and the actual stops and the pit probability curves; the stop lap is placed by the pit-within-1 head with the laps-to-stop head as fallback. Optional dependency: `flask` (`pip install -e ".[web]"`).
+**Web app (also unreleased).** New sub-package `f1strategy.webapp` (`python -m f1strategy.webapp.app`, port 2000): a Flask app that runs the BE ensemble for a chosen race and driver and shows the race GIF, the predicted and the actual stops and the pit probability curves; the stop lap is placed by the pit-within-1 head with the laps-to-stop head as fallback. Per-driver and pooled overlap with the real strategy, selectable replay speed (slow by default). Optional dependency: `flask` (`pip install -e ".[web]"`).
 
 **0.4.0 (10 Hz and Parquet).** Two new driver features (`pos_age_s`, `car_age_s`, so 45 in total),
 `RaceGraphBuilder.snapshot()` (plain data; `build()` now wraps it and returns the same graph), `GraphExporter.export_snapshot()`

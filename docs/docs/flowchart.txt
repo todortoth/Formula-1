@@ -29,7 +29,7 @@ flowchart LR
 
 
 
-2. ábra
+3. ábra
 flowchart TD
     subgraph Pálya Gyűrű (~10m node-ok)
         T1["T0000 (Célegyenes)"] -->|track_next: length_m| T2["T0001"]
@@ -76,7 +76,7 @@ flowchart LR
     
     W --> G1 --> V
 
-5. ábra:
+8. ábra:
 flowchart LR
     %% Stílusok és Színek definíciója
     classDef default fill:#fff,stroke:#333,stroke-width:1px,font-family:sans-serif,font-size:12px;
@@ -139,3 +139,51 @@ flowchart LR
     class F,G headsStyle;
     class H,I,J,K tasksStyle;
     class L labelsStyle;
+
+11. ábra:
+flowchart LR
+    subgraph Col1 [" "]
+        direction TB
+        Browser["<b>Browser</b><br/>single page index.html<br/>race, driver, laps<br/>threshold slider"]
+        Cache["<b>webapp_cache/</b><br/>predictions/&lt;race&gt;.npz<br/>gifs/<br/>(safe to delete)"]
+        Browser ~~~ Cache
+    end
+
+    subgraph Col2 [" "]
+        direction TB
+        Flask["<b>Flask back end (app.py)</b><br/>/api/races  /api/race<br/>POST /api/predict<br/>/api/field  /api/gif"]
+        Gif["<b>gif.py</b><br/>replay GIF<br/>(RaceAnimator,<br/>no PyTorch needed)"]
+        Flask --> Gif
+    end
+
+    subgraph Col3 [" "]
+        direction TB
+        Inference["<b>inference.py</b><br/>six member runs (B, E)<br/>10-lap windows as in<br/>the evaluation, ensemble BE,<br/>stop extraction"]
+        Disk["<b>Data on disk</b><br/>cache/&lt;race&gt;/ labelled windows<br/>runs/ six checkpoints<br/>FastF1 cache (names,<br/>colors, tires)"]
+        Inference -->|"reads"| Disk
+    end
+
+    Browser <-->|"HTTP / JSON"| Flask
+    Flask <--> Inference
+    Gif -->|"caches"| Cache
+
+    %% Pastel white-fill & soft-colored border palette matching the reference style
+    classDef browserStyle fill:#ffffff,stroke:#e5a5c2,stroke-width:2px,color:#374151,rx:4,ry:4
+    classDef flaskStyle fill:#ffffff,stroke:#8ad4c0,stroke-width:2px,color:#374151,rx:4,ry:4
+    classDef inferenceStyle fill:#ffffff,stroke:#a3d5f4,stroke-width:2px,color:#374151,rx:4,ry:4
+    classDef gifStyle fill:#ffffff,stroke:#f5c28c,stroke-width:2px,color:#374151,rx:4,ry:4
+    classDef diskStyle fill:#ffffff,stroke:#b5dbab,stroke-width:2px,color:#374151,rx:4,ry:4
+    classDef cacheStyle fill:#ffffff,stroke:#cbd5e1,stroke-width:2px,color:#374151,rx:4,ry:4
+
+    class Browser browserStyle
+    class Flask flaskStyle
+    class Inference inferenceStyle
+    class Gif gifStyle
+    class Disk diskStyle
+    class Cache cacheStyle
+
+    style Col1 fill:none,stroke:none
+    style Col2 fill:none,stroke:none
+    style Col3 fill:none,stroke:none
+
+    linkStyle default stroke:#374151,stroke-width:1.5px

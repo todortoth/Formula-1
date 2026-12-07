@@ -64,3 +64,8 @@ Fine tuning metódus konkrét bemutatása
 8: 
 végső eredmény táblázat berakása és úgy beszélni róla (modell feloldása A/B), metrika berakása
 Konkrét metrikát nézni (pre-trainingél is elmondani hogy mivel mérem a loss-t MSE, Cos-sim)
+
+2026.11.26:
+Overlap a valós stratégiával, különböző scenáriókat elemezni
+Gráf speed finomítása
+Versenyidő kiszámítása a mi becslésünk alapján (köridő becslés)

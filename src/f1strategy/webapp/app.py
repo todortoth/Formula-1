@@ -18,6 +18,8 @@ import fastf1
 from flask import Flask, jsonify, request, send_file, send_from_directory
 
 from . import inference as inf
+from .gif import DEFAULT_SPEED, SPEEDS
+from .metrics import overlap
 
 cache = os.path.expanduser("~/fastf1_cache")
 os.makedirs(cache, exist_ok=True)
@@ -37,6 +39,14 @@ def _years(spec: str) -> set[int]:
 
 
 YEARS = _years(os.environ.get("F1_YEARS", "2019-2026"))  # every season that has labelled races in the cache
+
+
+def tolerance(value) -> int:
+    """Match tolerance in laps from a request value (default 3, limited to 0-15)."""
+    try:
+        return min(15, max(0, int(value)))
+    except (TypeError, ValueError):
+        return inf.DEFAULT_TOLERANCE
 
 
 def split_of(year: int) -> str:
@@ -151,6 +161,10 @@ def predict():
         out["split"] = split_of(split_id(b["race"])[0])
         out["driver"] = driver_dicts(b["race"], [b["driver"]])[0]
         out["start_compound"] = session_info(b["race"])["start"].get(b["driver"])
+        out["tolerance"] = tolerance(b.get("tolerance"))
+        out["overlap"] = overlap(
+            out["predicted"], out["actual"], out["total_laps"], out["start_compound"], out["tolerance"]
+        )
         return jsonify(out)
     except Exception as e:
         return jsonify(error=f"{type(e).__name__}: {e}"), 500
@@ -162,7 +176,11 @@ def field():
     rid = request.args["race"]
     try:
         out = inf.field(
-            rid, request.args.get("threshold", type=float), request.args.get("locator") or inf.DEFAULT_LOCATOR
+            rid,
+            request.args.get("threshold", type=float),
+            request.args.get("locator") or inf.DEFAULT_LOCATOR,
+            tolerance(request.args.get("tolerance")),
+            session_info(rid)["start"],
         )
         info = {d["code"]: d for d in driver_dicts(rid, [d["code"] for d in out["drivers"]])}
         order = list(info)
@@ -183,7 +201,10 @@ def gif():
     if not 1 <= a <= z <= total:
         return jsonify(error=f"Laps must satisfy 1 <= from <= to <= {total} (got {a}-{z})."), 400
     drv = request.args.get("driver", "")
-    out = GIFS / f"{rid}_{a}-{z}_{drv or 'all'}.gif"
+    speed = request.args.get("speed", DEFAULT_SPEED)
+    if speed not in SPEEDS:
+        return jsonify(error=f"speed must be one of {sorted(SPEEDS)}"), 400
+    out = GIFS / f"{rid}_{a}-{z}_{drv or 'all'}_{speed}.gif"
     if not out.exists():
         try:
             from f1strategy.session import SessionAnalyser
@@ -192,7 +213,7 @@ def gif():
 
             GIFS.mkdir(parents=True, exist_ok=True)
             y, r = split_id(rid)
-            make_gif(SessionAnalyser(y, r, "R"), a, z, drv, f"{event_name(rid)} - laps {a}-{z}", out)
+            make_gif(SessionAnalyser(y, r, "R"), a, z, drv, f"{event_name(rid)} - laps {a}-{z}", out, speed)
         except Exception as e:
             return jsonify(error=f"GIF failed: {type(e).__name__}: {e}"), 500
     return send_file(out.resolve(), mimetype="image/gif")
