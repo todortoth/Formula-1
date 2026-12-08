@@ -1,4 +1,5 @@
 """Compute stop and stint overlap across all cached races (per race, per season, overall)."""
+
 from __future__ import annotations
 
 import argparse
@@ -15,6 +16,7 @@ def get_starting_compounds(race: str) -> dict[str, str]:
     """Read each driver's starting compound from FastF1 if cached (for accurate first-stint overlap)."""
     try:
         import fastf1
+
         from f1strategy.pretrain.data import RaceCache
 
         fastf1.Cache.enable_cache(str(Path.home() / "fastf1_cache"))
@@ -64,9 +66,7 @@ def main() -> None:
             allowed_years.add(part.strip())
 
     races = sorted(
-        p.parent.name
-        for p in args.cache.glob("*/ft_labels.npz")
-        if p.parent.name.split("_")[0] in allowed_years
+        p.parent.name for p in args.cache.glob("*/ft_labels.npz") if p.parent.name.split("_")[0] in allowed_years
     )
     if not races:
         raise SystemExit(f"No labelled races found in {args.cache} for years {args.years}")
