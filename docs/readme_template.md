@@ -2096,7 +2096,7 @@ The shorter-horizon heads have lower F1 and AP than pit5 (see the results tables
 `p1` is the most accurate but never fires inside the bump for a third of the stops (84 of 252), so the default is `p1` with `reg` as the fallback for those (the page shows which one was used for each stop); the rows are computed on different subsets of the stops, so they are not strictly comparable.
 The alarms come early (negative bias: the heads fire a little before the stop) and the laps-to-stop head late. Detection at the fitted threshold: 63 % of the real stops (267 of 423) have a predicted stop within 10 laps, and 82 % of the predicted stops (252 of 307) are within 10 laps of a real one.
 
-**Overlap with the real strategy.** The page compares the predicted stops with the real ones for the chosen driver (strategy card) and for every driver and the whole race (module "Overlap with the real strategy"). A predicted stop is *matched* with a real stop when they are at most *t* laps apart (default `t = 3`, editable in the page), one-to-one and closest pair first, so two predicted stops near one real stop count once. From the matches:
+**Overlap with the real strategy.** The page compares the predicted stops with the real ones for the chosen driver (strategy card) and for every driver and the whole race (module "Overlap with the real strategy"). Two different things are measured. The **overlap of the stops** is about *timing*: a predicted stop is *matched* with a real stop when they are at most *t* laps apart (default `t = 3`, editable in the page), one-to-one and closest pair first, so two predicted stops near one real stop count once. The **stint overlap** is about *how much of each stint is shared*: it does not need the stops to be close, a stint that is only partly right is partly credited. From the matches:
 
 | Measure | Definition |
 |---|---|
@@ -2105,9 +2105,11 @@ The alarms come early (negative bias: the heads fire a little before the stop) a
 | Overlap | 2 × matched / (real + predicted stops): 100 % = the same set of stops, 0 % = no common stop (undefined if a car has no stop in either) |
 | Right tyre | matched stops whose predicted compound equals the real compound |
 | Mean lap error | mean absolute lap difference of the matched stops |
-| Laps on the same tyre | share of the race laps on which the predicted and the real strategy have the same compound; the first stint is the tyre the driver started on, a stop at the end of lap *L* changes the tyre from lap *L* + 1. It compares tyres, not stop timing: a missed stop between two stints on the same compound changes nothing |
+| Stint overlap | Stints on the same compound are paired with the real ones (largest common lap range first, one-to-one). A pair scores 2 × common laps / (laps of the real stint + laps of the predicted stint); a stint without a partner scores 0. The whole strategy pools all stints: 2 × common laps / (real stint laps + predicted stint laps), i.e. the share of the race spent in the same stint on both sides. Stints are inclusive lap ranges: the first stint is the tyre the driver started on, a stop at the end of lap *L* ends a stint on lap *L* and the next one starts on lap *L* + 1 |
 
-The whole-race row pools all stops of all cars (a car with more stops weighs more); its lap share is the mean over the cars. The model needs about 10 laps of history, so stops in the first laps can never be predicted and count as missed.
+Example of the stint overlap: the driver really stops on lap 10 for softs and again on lap 18, the model predicts laps 12 and 20. The real soft stint is laps 11-18 and the predicted one laps 13-20; they share 6 laps, so the stint scores 2 × 6 / (8 + 8) = 75 %. If the first and the last stints are on the same tyres on both sides, they score 91 % each for a 30-lap race (10 common laps of 10 + 12 and 12 + 10), and the whole strategy 87 %, while the stops themselves overlap 100 % at `t = 3`.
+
+The per-stint scores are shown in the strategy card of the chosen driver. The whole-race row pools all stops and stint laps of all cars (a car with more stops weighs more). The model needs about 10 laps of history, so stops in the first laps can never be predicted and count as missed.
 Like the rest of the page this is *not* an out-of-sample result for seasons before 2026. The formulas live in `f1strategy/webapp/metrics.py` (pure Python, covered by `tests/unit/test_webapp.py`).
 
 **What this is not.** It is the *model's expectation* of the driver's strategy, not an optimiser: the network answers when a car is likely to pit, onto which compound and whether it stops again, it does not search for the fastest strategy.
@@ -2367,6 +2369,7 @@ Formula-1/
 │   ├── generate_readme.py        renders README.md from docs/readme_template.md
 │   ├── scrape.sh                 starts one background scraping worker per season 2019-2025
 │   ├── scrape_data.sh            scrapes one season, round by round, into parquet_datasets/
+│   ├── calculate_overlap.py      calculates the overlap percentages per race, per season and across all seasons
 │   └── diagnose_track.py         compares the reconstructed track of one race across seasons (reference lap, sampling, scale, DRS) + figure
 ├── src/f1strategy/
 │   ├── __init__.py               public API, __version__

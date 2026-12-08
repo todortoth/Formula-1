@@ -108,7 +108,7 @@ def _driver_table(g: pd.DataFrame) -> dict[str, np.ndarray]:
     def secs(name: str) -> np.ndarray:
         return td_seconds(g[name]) if name in g else np.full(n, np.nan)
 
-    start, end = secs("LapStartTime"), secs("Time")
+    start, end = secs("LapStartTime").copy(), secs("Time")
     for i in range(n):  # a missing lap start = end of the previous lap (or -inf for the first one)
         if np.isnan(start[i]):
             start[i] = end[i - 1] if i > 0 and not np.isnan(end[i - 1]) else (-np.inf if i == 0 else start[i - 1])

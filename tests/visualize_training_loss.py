@@ -85,7 +85,7 @@ def plot_training_metrics(data, output_path):
     axes[0].plot(
         train_steps,
         train_loss,
-        label="Tanítási rekonstrukciós veszteség (BTPZ)",
+        label="Training Loss (BTPZ)",
         color="tab:blue",
         alpha=0.7,
         linestyle="-",
@@ -97,7 +97,7 @@ def plot_training_metrics(data, output_path):
         axes[0].plot(
             val_steps,
             val_mean,
-            label="Validációs átlagos MSE (BTPZ)",
+            label="Validation MSE (BTPZ)",
             color="tab:orange",
             linestyle="--",
             linewidth=1.8,
@@ -105,8 +105,8 @@ def plot_training_metrics(data, output_path):
             markersize=6,
         )
 
-    axes[0].set_ylabel("Veszteség / MSE")
-    axes[0].set_title("F1 SeqBERT: Tanítási veszteség és validációs teljesítmény")
+    axes[0].set_ylabel("Loss / MSE")
+    axes[0].set_title("F1 SeqBERT: Training Loss and Validation Performance")
     axes[0].legend(loc="upper right", fontsize=9)
     axes[0].grid(True, alpha=0.2, linestyle="-")
 
@@ -116,7 +116,7 @@ def plot_training_metrics(data, output_path):
         axes[1].plot(
             val_task_steps,
             val_B,
-            label="B feladat MSE (Ghost Car)",
+            label="Task B MSE (Ghost Car)",
             color="tab:blue",
             alpha=0.8,
             linestyle="-",
@@ -128,7 +128,7 @@ def plot_training_metrics(data, output_path):
         axes[1].plot(
             val_task_steps,
             val_T,
-            label="T feladat MSE (Tyre Set)",
+            label="Task T MSE (Tyre Set)",
             color="tab:orange",
             alpha=0.8,
             linestyle="-",
@@ -140,7 +140,7 @@ def plot_training_metrics(data, output_path):
         axes[1].plot(
             val_task_steps,
             val_P,
-            label="P feladat MSE (Pit-Return)",
+            label="Task P MSE (Pit-Window)",
             color="tab:green",
             alpha=0.8,
             linestyle="-",
@@ -152,7 +152,7 @@ def plot_training_metrics(data, output_path):
         axes[1].plot(
             val_task_steps,
             val_Z,
-            label="Z feladat MSE (Zone)",
+            label="Task Z MSE (Zone)",
             color="tab:red",
             alpha=0.8,
             linestyle="-",
@@ -161,9 +161,9 @@ def plot_training_metrics(data, output_path):
             markersize=4,
         )
 
-    axes[1].set_xlabel("Tanítási lépések (Steps)")
-    axes[1].set_ylabel("Feladat MSE")
-    axes[1].set_title("Egyedi feladatok validációs MSE értékei az időben")
+    axes[1].set_xlabel("Steps")
+    axes[1].set_ylabel("Task MSE")
+    axes[1].set_title("Validation MSE for each Task")
     axes[1].legend(loc="upper right", fontsize=9)
     axes[1].grid(True, alpha=0.2, linestyle="-")
 

@@ -68,6 +68,7 @@ def plot(panels: list[tuple[str, np.ndarray, list[str]]], path: str) -> None:
                 ax.text(j, i, f"{100 * share[i, j]:.0f} %\n{cm[i, j]:,}", ha="center", va="center", fontsize=8,
                         color="white" if share[i, j] > 0.55 else "black")  # fmt: skip
     fig.tight_layout()
+    fig.suptitle("Compound Confusion Matrix", fontsize=14, y=1.02)
     fig.savefig(path, dpi=150)
 
 

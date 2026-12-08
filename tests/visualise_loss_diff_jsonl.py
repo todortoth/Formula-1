@@ -67,9 +67,9 @@ for label, filename in log_files.items():
         print(f"Hiba: A(z) {filename} nem található. Kérlek ellenőrizd az elérési utat.")
 
 # Diagram formázása
-plt.title("Tanítási folyamat összehasonlítása (Loss)")
-plt.xlabel("Lépések (Steps)")
-plt.ylabel("Érték")
+plt.title("Training Loss Comparisation")
+plt.xlabel("Steps")
+plt.ylabel("Value")
 plt.grid(True, linestyle=":", alpha=0.6)
 plt.legend()
 plt.tight_layout()
