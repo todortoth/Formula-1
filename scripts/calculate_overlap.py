@@ -15,6 +15,7 @@ def get_starting_compounds(race: str) -> dict[str, str]:
     """Read each driver's starting compound from FastF1 if cached (for accurate first-stint overlap)."""
     try:
         import fastf1
+
         from f1strategy.pretrain.data import RaceCache
 
         fastf1.Cache.enable_cache(str(Path.home() / "fastf1_cache"))
